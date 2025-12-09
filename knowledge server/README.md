@@ -5,29 +5,39 @@ A Model Context Protocol (MCP) server that provides AI agents with access to a k
 ## Features
 
 - **Document Loading**: Supports PDF and Markdown files from local directories, Lark Docs, Lark Wikis, and Lark Wiki Spaces
-- **Vector Storage**: Uses Milvus for efficient vector similarity search with full-text search support
+- **Dual Vector Storage**: Uses Milvus with two separate collections:
+  - Standard chunked documents for traditional RAG
+  - Proposition-based storage for atomic fact retrieval
+- **Advanced Text Splitting**: 
+  - Recursive character text splitting for traditional chunks
+  - LLM-powered proposition extraction for atomic facts
 - **Embeddings**: Configurable embeddings via Ollama
-- **Text Chunking**: Recursive character text splitting with configurable chunk size and overlap
-- **MCP Integration**: Exposes knowledge base queries through FastMCP server
+- **LLM Integration**: Configurable LLM for proposition generation
+- **MCP Integration**: Exposes dual knowledge base queries through FastMCP server
 - **Lark Integration**: Direct integration with Lark Suite for loading documents, wikis, and entire wiki spaces
 - **Flexible Configuration**: YAML-based configuration for easy customization
 
 ## Architecture
 
 ```
-┌─────────────┐      ┌──────────────┐      ┌────────────┐
-│  Datasource │─────▶│    Loader    │─────▶│  Splitter  │
-│   (YAML)    │      │  Directory   │      │            │
-│             │      │  Lark Doc    │      │            │
-│             │      │  Lark Wiki   │      │            │
-│             │      │  Lark Space  │      │            │
-└─────────────┘      └──────────────┘      └────────────┘
-                                                   │
-                                                   ▼
-┌─────────────┐      ┌──────────────┐      ┌────────────┐
-│  MCP Client │◀─────│  MCP Server  │◀─────│   Milvus   │
-│  (AI Agent) │      │  (FastMCP)   │      │  (Vector)  │
-└─────────────┘      └──────────────┘      └────────────┘
+ ┌─────────────┐      ┌──────────────┐      ┌─────────────────────┐
+ │  Datasource │─────▶│    Loader    │─────▶│     Splitters       │
+ │   (YAML)    │      │  Directory   │      │  ┌───────────────┐  │
+ │             │      │  Lark Doc    │      │  │  Recursive    │  │
+ │             │      │  Lark Wiki   │      │  │  Character    │  │
+ │             │      │  Lark Space  │      │  └───────┬───────┘  │
+ └─────────────┘      └──────────────┘      │  ┌───────▼───────┐  │
+                                            │  │ Proposition   │  │
+                                            │  │  (LLM-based)  │  │
+                                            │  └───────┬───────┘  │
+                                            └──────────┼──────────┘
+                                                       │
+                                     ┌─────────────────┴──────────────┐
+                                     ▼                                 ▼
+┌─────────────┐      ┌──────────────┐      ┌────────────┐  ┌──────────────────┐
+│  MCP Client │◀─────│  MCP Server  │◀─────│   Milvus   │  │     Milvus       │
+│  (AI Agent) │      │  (FastMCP)   │      │  (Chunks)  │  │ (Propositions)   │
+└─────────────┘      └──────────────┘      └────────────┘  └──────────────────┘
 ```
 
 ## Installation
@@ -56,11 +66,20 @@ vector_store:
   collection_name: knowledge_base
   reset_collection: true
   enable_full_text_search: true
+proposition_vector_store:
+  type: milvus
+  url: "http://localhost:19530"
+  collection_name: proposition_base
+  reset_collection: true
+  enable_full_text_search: true
 chunk_size: 1000
 chunk_overlap: 200
 embeddings:
   source: ollama
   model: embeddinggemma:latest
+llm:
+  source: ollama
+  model: llama3.2:latest
 lark:
   domain: "https://open.larksuite.com"
   app_id: "your_app_id"
@@ -69,10 +88,12 @@ lark:
 
 **Configuration Options:**
 - `log_level`: Logging level (DEBUG, INFO, WARNING, ERROR) - applies to both application and Lark client
-- `vector_store`: Milvus configuration
-- `chunk_size`: Size of text chunks for splitting
-- `chunk_overlap`: Overlap between chunks
-- `embeddings`: Ollama embeddings configuration
+- `vector_store`: Milvus configuration for traditional chunked documents
+- `proposition_vector_store`: Milvus configuration for proposition-based storage
+- `chunk_size`: Size of text chunks for splitting (used by both splitters)
+- `chunk_overlap`: Overlap between chunks (used by both splitters)
+- `embeddings`: Ollama embeddings configuration for vector generation
+- `llm`: Ollama LLM configuration for proposition extraction
 - `lark`: Lark Suite API credentials (required only if using Lark datasources)
 
 ### 2. Configure Data Sources
@@ -151,21 +172,39 @@ make run
 
 The server will:
 1. Load documents from configured datasources
-2. Split documents into chunks
+2. Split documents using both splitters:
+   - Recursive character splitter for traditional chunks
+   - Proposition splitter (LLM-powered) for atomic facts
 3. Generate embeddings using Ollama
-4. Store vectors in Milvus
+4. Store vectors in two Milvus collections
 5. Start the MCP server on streamable-http transport
 
 ### Querying the Knowledge Base
 
-The server exposes an MCP tool `query_knowledge_base`:
+The server exposes two MCP tools:
 
+**Traditional Chunk-based Search:**
 ```python
 query_knowledge_base(
     query: str,      # Search query
     top_k: int = 4   # Number of results to return
 ) -> list[str]
 ```
+Returns larger contextual chunks suitable for general question answering.
+
+**Proposition-based Search:**
+```python
+query_proposition_base(
+    query: str,      # Search query
+    top_k: int = 4   # Number of results to return
+) -> list[str]
+```
+Returns atomic facts extracted by LLM, ideal for precise factual queries.
+
+### When to Use Each Query Type
+
+- **`query_knowledge_base`**: Best for questions requiring context, explanations, or multi-sentence answers
+- **`query_proposition_base`**: Best for specific factual queries, entity relationships, or precise data points
 
 ## Project Structure
 
@@ -178,8 +217,10 @@ query_knowledge_base(
 │   ├── directory.py        # Directory loader (PDF/MD)
 │   └── lark.py             # Lark Suite loaders (Doc/Wiki/Space)
 ├── model/
-│   ├── factory.py          # Embeddings factory
+│   ├── factory.py          # Embeddings and LLM factories
 │   └── model_garden.py     # Model configurations
+├── splitter/
+│   └── proposition.py      # LLM-powered proposition splitter
 ├── vector_store/
 │   └── milvus.py          # Milvus vector store implementation
 ├── main.py                 # Application entry point
