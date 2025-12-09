@@ -79,10 +79,6 @@ def main():
         chunk_overlap=config.chunk_overlap,
     )
 
-    datasources = read_datasource(logger)
-    loaderFactory = LoaderFactory(lark_client=lark_client, logger=logger)
-    loaders = [loaderFactory.get_loader(datasource) for datasource in datasources]
-
     splitter = RecursiveCharacterTextSplitter(
         chunk_size=config.chunk_size,
         chunk_overlap=config.chunk_overlap,
@@ -102,6 +98,10 @@ def main():
         embeddings=embeddings,
         logger=logger,
     )
+
+    datasources = read_datasource(logger)
+    loaderFactory = LoaderFactory(lark_client=lark_client, logger=logger)
+    loaders = [loaderFactory.get_loader(datasource) for datasource in datasources]
 
     for loader in loaders:
         for doc in loader.lazy_load():
