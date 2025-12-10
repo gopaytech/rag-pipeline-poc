@@ -57,6 +57,7 @@ class VectorStoreConfig:
 class LLMConfig:
     source: str
     model: str
+    url: str | None
 
     def __init__(self, config: dict):
         llm_config = config.get("llm", None)
@@ -65,6 +66,7 @@ class LLMConfig:
 
         self.source = llm_config.get("source", None)
         self.model = llm_config.get("model", None)
+        self.url = llm_config.get("url", None)
 
 
 class Config:
