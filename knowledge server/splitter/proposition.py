@@ -7,6 +7,8 @@ import logging
 
 from pydantic import BaseModel, Field
 
+# reference: https://github.com/NirDiamant/RAG_Techniques/blob/main/all_rag_techniques/proposition_chunking.ipynb
+
 
 class GradePropositions(BaseModel):
     """Grade a given proposition on accuracy, clarity, completeness, and conciseness"""
