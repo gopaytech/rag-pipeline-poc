@@ -1,10 +1,11 @@
 import logging
 from config.config import Config
 from loader.factory import Datasource, LoaderFactory
+from splitter.proposition import PropositionSplitter
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from mcp.server.fastmcp import FastMCP
 
-from model.factory import EmbeddingsFactory
+from model.factory import EmbeddingsFactory, LLMFactory
 from vector_store.milvus import MilvusVectorStore
 
 import lark_oapi as lark
@@ -71,15 +72,16 @@ def main():
         .build()
     )
 
-    datasources = read_datasource(logger)
-    loaderFactory = LoaderFactory(lark_client=lark_client, logger=logger)
-    loaders = [loaderFactory.get_loader(datasource) for datasource in datasources]
+    llm = LLMFactory.get_llm(config.llm)
+    proposition_spliitter = PropositionSplitter(
+        llm=llm,
+        chunk_size=config.chunk_size,
+        chunk_overlap=config.chunk_overlap,
+    )
 
     splitter = RecursiveCharacterTextSplitter(
         chunk_size=config.chunk_size,
         chunk_overlap=config.chunk_overlap,
-        length_function=len,
-        is_separator_regex=False,
     )
     embeddings = EmbeddingsFactory.get_embeddings(config.embeddings)
     vector_store = MilvusVectorStore(
@@ -89,6 +91,17 @@ def main():
         embeddings=embeddings,
         logger=logger,
     )
+    proposition_vector_store = MilvusVectorStore(
+        config.proposition_vector_store,
+        chunk_size=config.chunk_size,
+        chunk_overlap=config.chunk_overlap,
+        embeddings=embeddings,
+        logger=logger,
+    )
+
+    datasources = read_datasource(logger)
+    loaderFactory = LoaderFactory(lark_client=lark_client, logger=logger)
+    loaders = [loaderFactory.get_loader(datasource) for datasource in datasources]
 
     for loader in loaders:
         for doc in loader.lazy_load():
@@ -100,6 +113,13 @@ def main():
             chunks = splitter.split_documents([document])
             logger.info("Adding %d document chunks to the vector store", len(chunks))
             vector_store.add_documents(chunks)
+
+            propositions = proposition_spliitter.split_documents([document])
+            logger.info(
+                "Adding %d proposition chunks to the proposition vector store",
+                len(propositions),
+            )
+            proposition_vector_store.add_documents(propositions)
 
     queries = [
         "What is Barito project name is inspired from?",
@@ -113,6 +133,17 @@ def main():
         for i, result in enumerate(results):
             logger.info("Result %d: %s", i + 1, result.page_content[:200])
 
+    proposition_queries = [
+        "Who is the goto financial head of consumer payment infrastructure??",
+        "What is Barito?",
+    ]
+    for query in proposition_queries:
+        logger.debug("Searching for proposition query: %s", query)
+        results = proposition_vector_store.search(query=query, top_k=4)
+        logger.debug("Proposition search results total: %s", len(results))
+        for i, result in enumerate(results):
+            logger.info("Proposition Result %d: %s", i + 1, result.page_content[:200])
+
     mcp_server = FastMCP("KnowledgeServer")
 
     @mcp_server.tool()
@@ -121,6 +152,14 @@ def main():
         logger.info("Received query: %s", query)
         results = vector_store.search(query=query, top_k=top_k)
         logger.info("Returning %d results", len(results))
+        return [str(result) for result in results]
+
+    @mcp_server.tool()
+    def query_proposition_base(query: str, top_k: int = 4) -> list[str]:
+        """Query the proposition base to gather relevant information."""
+        logger.info("Received proposition query: %s", query)
+        results = proposition_vector_store.search(query=query, top_k=top_k)
+        logger.info("Returning %d proposition results", len(results))
         return [str(result) for result in results]
 
     mcp_server.run(transport="streamable-http")

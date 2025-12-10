@@ -7,25 +7,6 @@ def load_config(filepath):
     return config
 
 
-class Config:
-    vector_store: "VectorStoreConfig"
-    log_level: str
-    chunk_size: int
-    chunk_overlap: int
-    embeddings: "EmbeddingsConfig"
-
-    def __init__(self, filepath):
-        config = load_config(filepath)
-        if config is None:
-            raise ValueError("Failed to load configuration.")
-        self.vector_store = VectorStoreConfig(config)
-        self.log_level = config.get("log_level", "INFO")
-        self.chunk_size = config.get("chunk_size", 1000)
-        self.chunk_overlap = config.get("chunk_overlap", 200)
-        self.embeddings = EmbeddingsConfig(config)
-        self.lark = LarkConfig(config)
-
-
 class EmbeddingsConfig:
     source: str
     model: str
@@ -62,16 +43,49 @@ class VectorStoreConfig:
     enable_full_text_search: bool
 
     def __init__(self, config: dict):
-        vector_store_config = config.get("vector_store", None)
-        if vector_store_config is None:
-            raise ValueError(
-                "Vector store configuration is missing in the config file."
-            )
+        self.type = config.get("type", "")
+        self.url = config.get("url", "")
+        self.collection_name = config.get("collection_name", "")
+        if not self.type or not self.url or not self.collection_name:
+            raise ValueError("Vector store configuration is incomplete.")
+        self.reset_collection = config.get("reset_collection", False)
+        self.enable_full_text_search = config.get("enable_full_text_search", False)
 
-        self.type = vector_store_config.get("type", None)
-        self.url = vector_store_config.get("url", None)
-        self.collection_name = vector_store_config.get("collection_name", None)
-        self.reset_collection = vector_store_config.get("reset_collection", False)
-        self.enable_full_text_search = vector_store_config.get(
-            "enable_full_text_search", False
+
+class LLMConfig:
+    source: str
+    model: str
+
+    def __init__(self, config: dict):
+        llm_config = config.get("llm", None)
+        if llm_config is None:
+            raise ValueError("LLM configuration is missing in the config file.")
+
+        self.source = llm_config.get("source", None)
+        self.model = llm_config.get("model", None)
+
+
+class Config:
+    vector_store: "VectorStoreConfig"
+    proposition_vector_store: "VectorStoreConfig"
+    log_level: str
+    chunk_size: int
+    chunk_overlap: int
+    embeddings: "EmbeddingsConfig"
+    lark: "LarkConfig"
+    llm: "LLMConfig"
+
+    def __init__(self, filepath):
+        config = load_config(filepath)
+        if config is None:
+            raise ValueError("Failed to load configuration.")
+        self.vector_store = VectorStoreConfig(config.get("vector_store", {}))
+        self.proposition_vector_store = VectorStoreConfig(
+            config.get("proposition_vector_store", {})
         )
+        self.log_level = config.get("log_level", "INFO")
+        self.chunk_size = config.get("chunk_size", 1000)
+        self.chunk_overlap = config.get("chunk_overlap", 200)
+        self.embeddings = EmbeddingsConfig(config)
+        self.lark = LarkConfig(config)
+        self.llm = LLMConfig(config)
