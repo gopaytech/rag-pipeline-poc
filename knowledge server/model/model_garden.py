@@ -9,7 +9,7 @@ class ModelGarden(Embeddings):
 
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
         response = requests.post(
-            self.config.url + "/embed",
+            self.config.url + "/embeddings",
             headers={"Content-Type": "application/json"},
             json={
                 "model": self.config.model,
