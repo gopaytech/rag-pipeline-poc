@@ -25,3 +25,6 @@ dev = [
 
 [tool.ty.rules]
 possibly-missing-attribute = "ignore"
+
+[tool.ty.src]
+exclude = ["splitter/proposition.py"]

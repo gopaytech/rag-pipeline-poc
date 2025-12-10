@@ -77,6 +77,7 @@ def main():
         llm=llm,
         chunk_size=config.chunk_size,
         chunk_overlap=config.chunk_overlap,
+        logger=logger,
     )
 
     splitter = RecursiveCharacterTextSplitter(
